@@ -6,6 +6,9 @@ build/
 .cxx
 .kotlin/
 
+# Android Studio「Generate Signed APK」的輸出（APK、baseline profile），屬於建置產物
+/app/release/
+
 # 本機設定（SDK 路徑、簽章金鑰）
 local.properties
 *.jks
