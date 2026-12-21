@@ -18,6 +18,8 @@ import java.util.UUID
 data class CalcState(
     /** 目前輸入的算式，例如 "12+3×4"（不含千分位逗號，逗號是顯示時才加的）。 */
     val expression: String = "",
+    /** 游標位置：在 expression 的第幾個字元之前（0 = 最前面，expression.length = 最後面）。 */
+    val cursor: Int = 0,
     /** 灰色小字的預覽結果；算不出來或只有一個數字時是空字串。 */
     val preview: String = "",
     /** 最新的在最前面。 */
@@ -77,76 +79,149 @@ class CalculatorViewModel(
     }
 
     // ---- 以下是每個按鍵對應的函式（畫面上按鍵的 action 會呼叫它們）----
-    // 大部分都透過 edit { s -> 新算式 } 實作：lambda 收到目前狀態 s，回傳「按下之後的新算式字串」，
+    // 算式裡有一個游標（cursor），所有輸入都插在游標的位置，不一定是結尾。
+    // 大部分函式都透過 edit { before, after -> ... } 實作：
+    //   before = 游標前面的文字、after = 游標後面的文字，
+    //   lambda 回傳「按下之後新的 before 與 after」（用 `新before to 新after` 表示一對值），
+    //   新的游標就放在新 before 的結尾。回傳 null 表示這次按鍵不做任何事。
     // 其他事情（更新預覽、同步歷史紀錄、存檔）由 edit() 統一處理。
 
     /** 數字鍵 0–9。 */
-    fun onDigit(d: Char) = edit { s ->
-        val expr = if (s.justEvaluated) "" else s.expression
-        if (currentNumber(expr) == "0") expr.dropLast(1) + d else expr + implicitTimes(expr) + d
+    fun onDigit(d: Char) = edit(startOver = true) { before, after ->
+        val number = numberBefore(before)
+        when {
+            // 開頭的 0 直接被取代，例如 0 → 7
+            number == "0" -> before.dropLast(1) + d to after
+            // 不在數字前面補 0，例如游標在 "|5" 時按 0 不會變成 "05"
+            number.isEmpty() && d == '0' && after.firstOrNull()?.isDigit() == true -> null
+            else -> before + implicitTimes(before) + d to after
+        }
     }
 
     /** 「00」鍵。 */
-    fun onDoubleZero() = edit { s ->
-        val expr = if (s.justEvaluated) "" else s.expression
-        when (currentNumber(expr)) {
-            "" -> expr + implicitTimes(expr) + "0"
-            "0" -> expr
-            else -> expr + "00"
+    fun onDoubleZero() = edit(startOver = true) { before, after ->
+        when (numberBefore(before)) {
+            "" -> if (after.firstOrNull()?.isDigit() == true) null else before + implicitTimes(before) + "0" to after
+            "0" -> null
+            else -> before + "00" to after
         }
     }
 
     /** 小數點：每個數字最多一個；直接按「.」會自動補成「0.」。 */
-    fun onDot() = edit { s ->
-        val expr = if (s.justEvaluated) "" else s.expression
-        val number = currentNumber(expr)
+    fun onDot() = edit(startOver = true) { before, after ->
+        val number = numberBefore(before)
         when {
-            '.' in number -> expr
-            number.isEmpty() -> expr + implicitTimes(expr) + "0."
-            else -> "$expr."
+            '.' in number + numberAfter(after) -> null
+            number.isEmpty() -> before + implicitTimes(before) + "0." to after
+            else -> "$before." to after
         }
     }
 
-    /** 運算子 + − × ÷：結尾已經是運算子時會替換掉，算式開頭只允許負號。 */
-    fun onOperator(op: Char) = edit { s ->
-        val expr = s.expression
-        val last = expr.lastOrNull()
-        when {
-            last == null || last == '(' -> if (op == '−') expr + op else expr
+    /** 運算子 + − × ÷：旁邊已經是運算子時會替換掉，算式開頭只允許負號。 */
+    fun onOperator(op: Char) = edit { before, after ->
+        val last = before.lastOrNull()
+        val newBefore = when {
+            last == null || last == '(' -> if (op == '−') before + op else before
             isOperator(last) -> {
-                val trimmed = expr.dropLast(1)
+                val trimmed = before.dropLast(1)
                 // 只剩開頭的負號（或 "(−"）時，不能換成其他運算子
                 if (trimmed.isEmpty() || trimmed.last() == '(') {
-                    if (op == '−') expr else trimmed
+                    if (op == '−') before else trimmed
                 } else {
                     trimmed + op
                 }
             }
-            last == '.' -> expr + "0" + op
-            else -> expr + op
+            last == '.' -> before + "0" + op
+            else -> before + op
+        }
+        // 游標後面緊接著也是運算子（例如在 "5|+3" 按 ×）：一併替換，避免出現 "5×+3"
+        val newAfter = if (newBefore.lastOrNull()?.let(::isOperator) == true && after.firstOrNull()?.let(::isOperator) == true) {
+            after.drop(1)
+        } else {
+            after
+        }
+        newBefore to newAfter
+    }
+
+    /**
+     * 智慧括號「( )」：根據游標前後的內容，自動判斷要插入左括號還是右括號，以及插在哪裡。
+     *
+     * - 游標前面是開頭、運算子或「(」：插入「(」。
+     * - 游標前面是數字、「)」或「%」，而且游標前面還有沒被關起來的「(」：插入「)」。
+     *   會先扣掉游標後面已經存在的「)」，例如 "(2+3|)" 已經配好了，就不會再多一個「)」。
+     * - 其他情況插入「(」（例如 "5|" → "5("，計算時視為 5×(…)）。
+     * - 游標在數字中間時（例如 "12|34"）不會把數字切開：
+     *   插「)」時放到整個數字（含 %）的後面，插「(」時放到整個數字的前面。
+     */
+    fun onParenthesis() = edit(startOver = true) { before, after ->
+        val last = before.lastOrNull()
+        val opensBefore = unclosedOpens(before)
+        val closesAfter = -minDepth(after) // 游標後面會關掉游標前面「(」的「)」數量
+        val wantClose = last != null && (last.isDigit() || last == '.' || last == ')' || last == '%') &&
+            opensBefore - closesAfter > 0
+        val insideNumber = numberBefore(before).isNotEmpty() && numberAfter(after).isNotEmpty()
+        when {
+            wantClose && insideNumber -> {
+                // 移到數字（含後面的 %）結尾再插入 ")"
+                val tail = numberAfter(after).let { n -> n + after.drop(n.length).takeWhile { it == '%' } }
+                before + tail + ")" to after.drop(tail.length)
+            }
+            wantClose -> "$before)" to after
+            insideNumber -> {
+                // 移到數字開頭再插入 "("
+                val head = numberBefore(before)
+                before.dropLast(head.length) + "(" to head + after
+            }
+            else -> "$before(" to after
         }
     }
 
-    /** 智慧括號「( )」：根據目前算式自動判斷要插入左括號還是右括號。 */
-    fun onParenthesis() = edit { s ->
-        val expr = if (s.justEvaluated) "" else s.expression
-        val last = expr.lastOrNull()
-        if (openCount(expr) == 0 || last == null || isOperator(last) || last == '(') "$expr(" else "$expr)"
-    }
-
     /** 百分比：只能接在數字或右括號後面，計算時代表除以 100。 */
-    fun onPercent() = edit { s ->
-        val last = s.expression.lastOrNull()
-        if (last != null && (last.isDigit() || last == ')')) s.expression + "%" else s.expression
+    fun onPercent() = edit { before, after ->
+        val last = before.lastOrNull()
+        val next = after.firstOrNull()
+        val allowed = last != null && (last.isDigit() || last == ')') &&
+            !(next != null && (next.isDigit() || next == '.' || next == '%'))
+        if (allowed) "$before%" to after else null
     }
 
-    /** ⌫：刪掉最後一個字元。 */
-    fun onBackspace() = edit { s -> s.expression.dropLast(1) }
+    /** ⌫：刪掉游標前面的一個字元。 */
+    fun onBackspace() = edit { before, after -> if (before.isEmpty()) null else before.dropLast(1) to after }
+
+    /**
+     * 貼上：把剪貼簿的文字轉成算式（見 PasteNormalizer）後插入游標位置。
+     * 剛按完 = 時，貼上數字會從頭開始；貼上以運算子開頭的內容（例如 "×3"）則接著算。
+     */
+    fun onPaste(text: String) {
+        val pasted = PasteNormalizer.normalize(text)
+        if (pasted.isEmpty()) return
+        edit(startOver = !isOperator(pasted.first())) { before, after ->
+            var b = before
+            var p = pasted
+            if (isOperator(p.first())) {
+                // 不能接在開頭或「(」後面的運算子（負號除外）直接去掉；游標前已是運算子時則替換
+                if ((b.isEmpty() || b.last() == '(') && p.first() != '−') p = p.drop(1)
+                else if (b.lastOrNull()?.let(::isOperator) == true) b = b.dropLast(1)
+            } else if (p.first().isDigit() || p.first() == '(') {
+                b += implicitTimes(b)
+            }
+            if (p.isEmpty()) null else b + p to after
+        }
+    }
+
+    /** 點顯示區時移動游標。pos 是在原始算式（不含逗號）中的位置。 */
+    fun onCursorMove(pos: Int) {
+        val s = _state.value
+        val cursor = pos.coerceIn(0, s.expression.length)
+        if (cursor == s.cursor) return
+        // 游標移動後，下一個數字是插入而不是重新開始
+        _state.value = s.copy(cursor = cursor, justEvaluated = false)
+    }
 
     /** C：清空算式，歷史紀錄保留。 */
     fun onClear() {
         _state.value = _state.value.copy(
-            expression = "", preview = "", error = false, justEvaluated = false, liveEntryId = null,
+            expression = "", cursor = 0, preview = "", error = false, justEvaluated = false, liveEntryId = null,
         )
     }
 
@@ -159,7 +234,14 @@ class CalculatorViewModel(
             s.copy(error = true, preview = "")
         } else {
             // 這題的紀錄在輸入過程中已經存好，這裡只結束這一題
-            s.copy(expression = result, preview = "", error = false, justEvaluated = true, liveEntryId = null)
+            s.copy(
+                expression = result,
+                cursor = result.length,
+                preview = "",
+                error = false,
+                justEvaluated = true,
+                liveEntryId = null,
+            )
         }
     }
 
@@ -167,6 +249,7 @@ class CalculatorViewModel(
     fun onHistorySelected(item: HistoryItem) {
         _state.value = _state.value.copy(
             expression = item.expression,
+            cursor = item.expression.length,
             preview = item.result,
             error = false,
             justEvaluated = false,
@@ -190,14 +273,25 @@ class CalculatorViewModel(
         persist()
     }
 
-    /** 套用一次編輯，重新計算預覽，並同步更新這一題的歷史紀錄。 */
-    private inline fun edit(transform: (CalcState) -> String) {
+    /**
+     * 套用一次編輯，重新計算預覽，並同步更新這一題的歷史紀錄。
+     * startOver = true 時，若剛按完 =，會先清空算式再輸入（例如按數字就開始新的一題）。
+     */
+    private inline fun edit(
+        startOver: Boolean = false,
+        transform: (before: String, after: String) -> Pair<String, String>?,
+    ) {
         val s = _state.value
-        val expr = transform(s)
-        if (expr == s.expression) return
+        val fresh = startOver && s.justEvaluated
+        val cursor = s.cursor.coerceIn(0, s.expression.length)
+        val before = if (fresh) "" else s.expression.substring(0, cursor)
+        val after = if (fresh) "" else s.expression.substring(cursor)
+        val (newBefore, newAfter) = transform(before, after) ?: return
+        val expr = newBefore + newAfter
+        if (expr == s.expression && newBefore.length == s.cursor) return
         val preview = previewFor(expr)
         val next = syncLiveEntry(
-            s.copy(expression = expr, preview = preview, error = false, justEvaluated = false),
+            s.copy(expression = expr, cursor = newBefore.length, preview = preview, error = false, justEvaluated = false),
         )
         _state.value = next
         if (next.history !== s.history) persist()
@@ -260,8 +354,33 @@ class CalculatorViewModel(
         /** 存進歷史的算式：去掉結尾運算子並補齊右括號，與預覽結果一致。 */
         fun completedExpression(expr: String) = closeParens(expr.trimEnd { isOperator(it) })
 
-        /** 算式結尾正在輸入的數字。 */
-        fun currentNumber(expr: String) = expr.takeLastWhile { it.isDigit() || it == '.' }
+        /** 游標前面緊鄰的數字（游標所在的這個數字的前半段）。 */
+        fun numberBefore(before: String) = before.takeLastWhile { it.isDigit() || it == '.' }
+
+        /** 游標後面緊鄰的數字（游標所在的這個數字的後半段）。 */
+        fun numberAfter(after: String) = after.takeWhile { it.isDigit() || it == '.' }
+
+        /** 還沒被關起來的「(」數量。 */
+        fun unclosedOpens(text: String): Int {
+            var depth = 0
+            text.forEach { c ->
+                if (c == '(') depth++
+                if (c == ')' && depth > 0) depth--
+            }
+            return depth
+        }
+
+        /** 從左往右掃描時括號深度的最小值（≤ 0）；負數代表有幾個「)」關到前面的「(」。 */
+        fun minDepth(text: String): Int {
+            var depth = 0
+            var min = 0
+            text.forEach { c ->
+                if (c == '(') depth++
+                if (c == ')') depth--
+                min = minOf(min, depth)
+            }
+            return min
+        }
 
         /** 在 ) 或 % 之後直接輸入數字時，自動補上 ×。 */
         fun implicitTimes(expr: String) = if (expr.lastOrNull() == ')' || expr.lastOrNull() == '%') "×" else ""

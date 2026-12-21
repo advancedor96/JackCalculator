@@ -1,13 +1,18 @@
 package com.jack.jackcalc.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.jack.jackcalc.calculator.CalculatorViewModel
 import com.jack.jackcalc.calculator.DisplayFormatter
@@ -29,7 +34,10 @@ class CalculatorScreenTest {
     @get:Rule
     val rule = createComposeRule()
 
+    private var clipboard: ClipboardManager? = null
+
     private fun setUp() = rule.setContent {
+        clipboard = LocalClipboardManager.current
         JackCalcTheme { CalculatorScreen(CalculatorViewModel(InMemoryHistoryRepository())) }
     }
 
@@ -88,5 +96,17 @@ class CalculatorScreenTest {
         rule.onNodeWithTag("history_item").assertDoesNotExist()
         rule.onNodeWithTag("history_cancel").performClick()
         rule.onNodeWithTag("history_dialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun tapDisplayAndPasteConvertsNumber() {
+        setUp()
+        rule.runOnIdle { clipboard!!.setText(AnnotatedString("NT$ 1,234 元")) }
+        tap("2", "×")
+        rule.onNodeWithTag("expression").performTouchInput { click(centerRight) } // 點在算式最右邊 → 游標在結尾
+        rule.onNodeWithTag("paste").performClick()
+        assertShown("expression", "2×1,234")
+        assertShown("preview", "2,468")
+        rule.onNodeWithTag("paste").assertDoesNotExist()
     }
 }

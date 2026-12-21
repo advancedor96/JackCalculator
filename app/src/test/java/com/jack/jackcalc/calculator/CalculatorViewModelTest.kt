@@ -247,4 +247,151 @@ class CalculatorViewModelTest {
         press("12+3<<")
         assertEquals("12", state.expression)
     }
+
+    // ---- 游標 ----
+
+    /** 把游標移到第 pos 個字元前面（像點顯示區）。 */
+    private fun at(pos: Int) = vm.onCursorMove(pos)
+
+    private val withCursor get() = state.expression.substring(0, state.cursor) + "|" + state.expression.substring(state.cursor)
+
+    @Test fun cursorFollowsTyping() {
+        press("12+3")
+        assertEquals("12+3|", withCursor)
+        press("=")
+        assertEquals("15|", withCursor)
+        press("C")
+        assertEquals("|", withCursor)
+    }
+
+    @Test fun digitsInsertAtCursor() {
+        press("12+3")
+        at(2)
+        press("5")
+        assertEquals("125|+3", withCursor)
+        assertEquals("128", state.preview)
+    }
+
+    @Test fun backspaceDeletesBeforeCursor() {
+        press("12+3")
+        at(2)
+        press("<")
+        assertEquals("1|+3", withCursor)
+        at(0)
+        press("<")
+        assertEquals("|1+3", withCursor)
+    }
+
+    @Test fun operatorAtCursorReplacesNeighbourOperator() {
+        press("5+3")
+        at(1)
+        press("×")
+        assertEquals("5×|3", withCursor)
+    }
+
+    @Test fun dotRespectsWholeNumber() {
+        press("1.5")
+        at(1)
+        press(".")
+        assertEquals("1|.5", withCursor)
+    }
+
+    @Test fun movingCursorAfterEqualsKeepsResult() {
+        press("1+2=")
+        at(0)
+        press("9")
+        assertEquals("9|3", withCursor)
+    }
+
+    // ---- 游標下的智慧括號 ----
+
+    @Test fun parenOpensBeforeNumberAtStart() {
+        press("2+3")
+        at(0)
+        press("(")
+        assertEquals("(|2+3", withCursor)
+    }
+
+    @Test fun parenClosesInMiddle() {
+        press("2+3×4")
+        at(0)
+        press("(")
+        at(4)
+        press("(")
+        assertEquals("(2+3)|×4", withCursor)
+        assertEquals("20", state.preview)
+    }
+
+    @Test fun parenDoesNotCloseWhatIsAlreadyClosed() {
+        press("(2+3(")
+        assertEquals("(2+3)|", withCursor)
+        at(4)
+        press("(")
+        assertEquals("(2+3(|)", withCursor)
+    }
+
+    @Test fun parenInsideNumberClosesAfterNumber() {
+        press("(1+234")
+        at(4)
+        press("(")
+        assertEquals("(1+234)|", withCursor)
+    }
+
+    @Test fun parenInsideNumberOpensBeforeNumber() {
+        press("1+234")
+        at(3)
+        press("(")
+        assertEquals("1+(|234", withCursor)
+    }
+
+    @Test fun parenInsideNumberClosesAfterPercent() {
+        press("(1+50%")
+        at(4)
+        press("(")
+        assertEquals("(1+50%)|", withCursor)
+    }
+
+    // ---- 貼上 ----
+
+    @Test fun pasteInsertsNormalizedNumberAtCursor() {
+        press("2×")
+        vm.onPaste("NT$ 1,234 元")
+        assertEquals("2×1234|", withCursor)
+        assertEquals("2468", state.preview)
+        assertEquals(listOf("2×1234" to "2468"), historyPairs)
+    }
+
+    @Test fun pasteInMiddle() {
+        press("1+2")
+        at(2)
+        vm.onPaste("３０")
+        assertEquals("1+30|2", withCursor)
+    }
+
+    @Test fun pasteAfterEqualsStartsOverUnlessOperator() {
+        press("1+2=")
+        vm.onPaste("50")
+        assertEquals("50|", withCursor)
+        press("+1=")
+        vm.onPaste("*2")
+        assertEquals("51×2|", withCursor)
+    }
+
+    @Test fun pasteOperatorReplacesTrailingOperator() {
+        press("5+")
+        vm.onPaste("*3")
+        assertEquals("5×3|", withCursor)
+    }
+
+    @Test fun pasteAfterParenAddsTimes() {
+        press("(2(")
+        vm.onPaste("3")
+        assertEquals("(2)×3|", withCursor)
+    }
+
+    @Test fun pasteWithNothingUsableDoesNothing() {
+        press("5")
+        vm.onPaste("hello")
+        assertEquals("5|", withCursor)
+    }
 }

@@ -3,6 +3,7 @@ package com.jack.jackcalc.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,10 +18,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,19 +31,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jack.jackcalc.R
 import com.jack.jackcalc.calculator.CalcState
@@ -56,6 +74,7 @@ import com.jack.jackcalc.ui.theme.CalcNumberStyle
 import com.jack.jackcalc.ui.theme.CalcPreviewText
 import com.jack.jackcalc.ui.theme.CalcTopBar
 import com.jack.jackcalc.ui.theme.JackCalcTheme
+import kotlinx.coroutines.delay
 
 /*
  * 【新手說明】這個檔案是計算機的主畫面，用 Jetpack Compose 寫成。
@@ -70,16 +89,16 @@ import com.jack.jackcalc.ui.theme.JackCalcTheme
  * 畫面結構：
  *   CalculatorScreen
  *   ├── TopAppBar（標題「JackCalc」+ 右上角歷史按鈕）
- *   ├── Display（算式、預覽結果、⌫）
+ *   ├── Display（算式 + 閃爍游標、預覽結果、⌫；點一下算式可以移動游標、貼上）
  *   └── Keypad（4×5 個 KeyButton）
  */
 
-/** 各類按鍵的字級：功能鍵（C、()、%）較小，運算子（÷×−+）較大。 */
-private enum class KeyStyle(val fontSize: TextUnit) {
-    Digit(40.sp),
-    Function(32.sp),
-    Operator(50.sp),
-    Equals(40.sp),
+/** 各類按鍵的字級與粗細：功能鍵（C、()、%）較小但用粗體，運算子（÷×−+）較大。 */
+private enum class KeyStyle(val fontSize: TextUnit, val fontWeight: FontWeight) {
+    Digit(40.sp, FontWeight.Normal),
+    Function(32.sp, FontWeight.Bold),
+    Operator(50.sp, FontWeight.Medium),
+    Equals(40.sp, FontWeight.Medium),
 }
 
 /**
@@ -177,6 +196,11 @@ fun CalculatorScreen(viewModel: CalculatorViewModel) {
                     viewModel.onBackspace()
                     haptics.tap()
                 },
+                onCursorMove = viewModel::onCursorMove,
+                onPaste = {
+                    viewModel.onPaste(it)
+                    haptics.tap()
+                },
                 modifier = Modifier.weight(0.75f),
             )
             Keypad(
@@ -209,10 +233,36 @@ fun CalculatorScreen(viewModel: CalculatorViewModel) {
     }
 }
 
-/** 上方的顯示區：算式（大字）、預覽結果（灰色小字）、⌫ 按鈕。 */
+/**
+ * 上方的顯示區：算式（大字 + 閃爍游標）、預覽結果（灰色小字）、⌫ 按鈕。
+ *
+ * 點一下算式區：把游標移到點的位置（點在算式以外的空白處則移到最後面），
+ * 剪貼簿有文字時，同時在手指上方跳出「貼上」選單。
+ */
 @Composable
-private fun Display(state: CalcState, onBackspace: () -> Unit, modifier: Modifier = Modifier) {
+private fun Display(
+    state: CalcState,
+    onBackspace: () -> Unit,
+    onCursorMove: (Int) -> Unit,
+    onPaste: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val shape = RoundedCornerShape(4.dp)
+    // 【新手說明】剪貼簿，像瀏覽器的 navigator.clipboard。
+    val clipboard = LocalClipboardManager.current
+    // 「貼上」選單要顯示在哪裡（相對於算式區左上角）；null 表示選單關閉。
+    var pasteMenuAt by remember { mutableStateOf<IntOffset?>(null) }
+    // 顯示用文字（含逗號與換行點）與原始算式位置的換算，見 DisplayFormatter.forDisplay。
+    val display = remember(state.expression) { DisplayFormatter.forDisplay(state.expression) }
+    // 點擊時需要知道「算式文字排版的結果」和「它在畫面上的位置」，才能算出點到第幾個字。
+    var exprLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var exprCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var areaCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val slop = with(LocalDensity.current) { 16.dp.toPx() }
+
+    // 算式一改變（按了任何鍵），就把貼上選單關掉。
+    LaunchedEffect(state.expression) { pasteMenuAt = null }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -223,18 +273,48 @@ private fun Display(state: CalcState, onBackspace: () -> Unit, modifier: Modifie
         Column(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .onGloballyPositioned { areaCoords = it }
+                // pointerInput + detectTapGestures 像 addEventListener('click')，但拿得到點擊座標。
+                .pointerInput(display) {
+                    detectTapGestures { tap ->
+                        val layout = exprLayout
+                        val area = areaCoords
+                        val text = exprCoords
+                        var target = state.expression.length
+                        // 選單預設在手指上方；點在算式上時改放在那一行文字的上方，才不會蓋住數字
+                        var menuY = tap.y
+                        if (layout != null && area != null && text != null) {
+                            // 把點擊座標從「整個區域」換算成「算式文字」自己的座標
+                            val p = text.localPositionOf(area, tap)
+                            val inside = p.x in -slop..(text.size.width + slop) &&
+                                p.y in -slop..(text.size.height + slop)
+                            if (inside) {
+                                val offset = layout.getOffsetForPosition(p)
+                                target = display.toRaw(offset)
+                                val lineTop = layout.getLineTop(layout.getLineForOffset(offset))
+                                menuY = area.localPositionOf(text, Offset(0f, lineTop)).y
+                            }
+                        }
+                        onCursorMove(target)
+                        pasteMenuAt = if (clipboard.hasText()) IntOffset(tap.x.toInt(), menuY.toInt()) else null
+                    }
+                },
             verticalArrangement = Arrangement.Bottom,
             horizontalAlignment = Alignment.End,
         ) {
             // 顯示前才加上千分位逗號和換行點；state 裡存的算式本身沒有逗號。
             AutoSizeText(
-                text = DisplayFormatter.withLineBreaks(DisplayFormatter.withGrouping(state.expression)),
+                text = display.text,
                 maxSize = 64.sp,
                 minSize = 32.sp,
                 maxLines = 4,
                 color = CalcDigitText,
-                modifier = Modifier.testTag("expression"),
+                cursor = display.toDisplay(state.cursor),
+                onTextLayout = { exprLayout = it },
+                modifier = Modifier
+                    .testTag("expression")
+                    .onGloballyPositioned { exprCoords = it },
             )
             AutoSizeText(
                 text = if (state.error) stringResource(R.string.error) else DisplayFormatter.withGrouping(state.preview),
@@ -244,6 +324,16 @@ private fun Display(state: CalcState, onBackspace: () -> Unit, modifier: Modifie
                 color = if (state.error) Color(0xFFD32F2F) else CalcPreviewText,
                 modifier = Modifier.testTag("preview"),
             )
+            pasteMenuAt?.let { at ->
+                PasteMenu(
+                    anchor = at,
+                    onPaste = {
+                        pasteMenuAt = null
+                        clipboard.getText()?.text?.let(onPaste)
+                    },
+                    onDismiss = { pasteMenuAt = null },
+                )
+            }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             IconButton(onClick = onBackspace, modifier = Modifier.testTag("key_backspace")) {
@@ -258,8 +348,58 @@ private fun Display(state: CalcState, onBackspace: () -> Unit, modifier: Modifie
 }
 
 /**
+ * 點擊位置上方的「貼上」小選單（像網頁上自己做的 context menu）。
+ *
+ * 【新手說明】Popup 會浮在其他畫面上面，不佔版面空間，像 position: fixed 的浮層。
+ * focusable = false：選單開著時，鍵盤一樣可以按；點選單以外的地方會呼叫 onDismiss 關閉它。
+ */
+@Composable
+private fun PasteMenu(anchor: IntOffset, onPaste: () -> Unit, onDismiss: () -> Unit) {
+    val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+    Popup(
+        popupPositionProvider = AboveTapPosition(anchor, gap),
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = CalcTopBar,
+            shadowElevation = 6.dp,
+        ) {
+            Text(
+                text = stringResource(R.string.paste),
+                color = Color.White,
+                fontSize = 16.sp,
+                modifier = Modifier
+                    .clickable(onClick = onPaste)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .testTag("paste"),
+            )
+        }
+    }
+}
+
+/** 把選單放在點擊位置的正上方（水平置中）；上方空間不夠時改放在下方，並且不超出螢幕左右邊緣。 */
+private class AboveTapPosition(private val tap: IntOffset, private val gap: Int) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val x = (anchorBounds.left + tap.x - popupContentSize.width / 2)
+            .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+        val above = anchorBounds.top + tap.y - popupContentSize.height - gap
+        val y = if (above >= 0) above else anchorBounds.top + tap.y + gap
+        return IntOffset(x, y)
+    }
+}
+
+/**
  * 自動縮放文字：先以 maxSize 量出整串排成一行的寬度，再等比例縮小到放得進可用寬度
  * （介於 minSize 與 maxSize）。縮到 minSize 仍放不下時才換行。
+ *
+ * cursor 不是 null 時，在文字的第 cursor 個字元前面畫一條會閃爍的粗游標。
  */
 @Composable
 private fun AutoSizeText(
@@ -269,7 +409,23 @@ private fun AutoSizeText(
     maxLines: Int,
     color: Color,
     modifier: Modifier = Modifier,
+    cursor: Int? = null,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    // 游標閃爍：每 500 毫秒切換一次顯示／隱藏。
+    // LaunchedEffect 像 useEffect：游標位置或文字一改變就重新開始計時，所以輸入時游標會先保持亮著。
+    var cursorOn by remember { mutableStateOf(true) }
+    if (cursor != null) {
+        LaunchedEffect(cursor, text) {
+            cursorOn = true
+            while (true) {
+                delay(500)
+                cursorOn = !cursorOn
+            }
+        }
+    }
+    val cursorWidth = with(LocalDensity.current) { CURSOR_WIDTH.toPx() }
     // TextMeasurer 可以在真正畫出來之前，先量出一段文字會有多寬。
     val measurer = rememberTextMeasurer()
     // BoxWithConstraints 讓我們知道「這個區塊有多寬」（constraints.maxWidth，單位是像素）。
@@ -298,10 +454,29 @@ private fun AutoSizeText(
             color = color,
             textAlign = TextAlign.End,
             maxLines = maxLines,
-            modifier = modifier,
+            onTextLayout = {
+                layout = it
+                onTextLayout(it)
+            },
+            // drawWithContent：先畫原本的文字，再在上面畫游標（像 canvas 疊一層）。
+            modifier = modifier.drawWithContent {
+                drawContent()
+                val l = layout
+                if (cursor != null && cursorOn && l != null) {
+                    val rect = l.getCursorRect(cursor.coerceIn(0, l.layoutInput.text.length))
+                    drawRect(
+                        color = CalcAccent,
+                        topLeft = Offset(rect.left - cursorWidth / 2, rect.top),
+                        size = Size(cursorWidth, rect.height),
+                    )
+                }
+            },
         )
     }
 }
+
+/** 游標粗細。 */
+private val CURSOR_WIDTH = 3.dp
 
 /** 下方鍵盤：照 KEY_ROWS 一列一列排出按鍵，每顆按鍵平均分配寬高。 */
 @Composable
@@ -345,7 +520,7 @@ private fun KeyButton(key: Key, onClick: () -> Unit, modifier: Modifier = Modifi
             text = key.label,
             style = CalcNumberStyle,
             fontSize = key.style.fontSize,
-            fontWeight = if (key.style == KeyStyle.Digit) FontWeight.Normal else FontWeight.Medium,
+            fontWeight = key.style.fontWeight,
             color = fg,
         )
     }

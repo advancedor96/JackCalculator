@@ -80,7 +80,8 @@ JackCalc/
         │   │   │   ├── CalculatorEngine.kt     算式解析與計算（純函式）
         │   │   │   ├── CalculatorViewModel.kt  ★ 按鍵規則、狀態、歷史紀錄
         │   │   │   ├── HistoryRepository.kt    歷史紀錄存到手機（像 localStorage）
-        │   │   │   └── DisplayFormatter.kt     千分位逗號、換行點
+        │   │   │   ├── DisplayFormatter.kt     千分位逗號、換行點、游標位置換算
+        │   │   │   └── PasteNormalizer.kt      把貼上的文字轉成算式（去逗號、全形轉半形…）
         │   │   └── ui/                   ← 「畫面層」
         │   │       ├── CalculatorScreen.kt     ★ 主畫面：頂端列、顯示區、按鍵
         │   │       ├── HistoryDialog.kt        歷史紀錄對話框
@@ -90,7 +91,7 @@ JackCalc/
         │   │           ├── Theme.kt
         │   │           └── Type.kt
         │   └── res/                      ← 資源（像 public/）
-        │       ├── values/strings.xml    ← 介面上的文字（「歷史紀錄」「取消」等）
+        │       ├── values/strings.xml    ← 介面上的文字（英文，例如 "History"、"Cancel"）
         │       ├── drawable/             ← 向量圖示（XML 格式，像 SVG）
         │       └── mipmap-anydpi/        ← app 啟動圖示的設定
         ├── test/                         ← 單元測試（在電腦上跑，像 Jest）
@@ -102,8 +103,8 @@ JackCalc/
 ### 每個檔案在做什麼（照資料流向）
 
 1. **`MainActivity.kt`**：app 打開時第一個執行的地方。它建立 ViewModel，然後把 `CalculatorScreen` 放到畫面上。類似 `main.tsx` 裡 `render(<App />)`。
-2. **`ui/CalculatorScreen.kt`**：主畫面。上方是顯示區（算式 + 預覽結果 + ⌫），下方是 4×5 的按鍵。按鍵的排列定義在 `KEY_ROWS` 這個陣列裡，像一份設定檔。
-3. **`calculator/CalculatorViewModel.kt`**：計算機的「大腦」。每個按鍵對應一個函式（`onDigit`、`onOperator`、`onEquals`…），決定按下後算式要變成什麼。也負責「不用按 = 就自動存入歷史」的邏輯。
+2. **`ui/CalculatorScreen.kt`**：主畫面。上方是顯示區（算式 + 閃爍游標 + 預覽結果 + ⌫），下方是 4×5 的按鍵。按鍵的排列定義在 `KEY_ROWS` 這個陣列裡，像一份設定檔。點一下算式可以移動游標，並跳出「Paste」選單。
+3. **`calculator/CalculatorViewModel.kt`**：計算機的「大腦」。每個按鍵對應一個函式（`onDigit`、`onOperator`、`onEquals`…），決定按下後算式要變成什麼。輸入都插在游標的位置（`CalcState.cursor`），像網頁 `<input>` 的 `selectionStart`。也負責「不用按 = 就自動存入歷史」的邏輯。
 4. **`calculator/CalculatorEngine.kt`**：把 `"2+3×4"` 這種字串算成 `14`。完全不知道 Android 的存在，是純粹的計算函式。
 5. **`calculator/HistoryRepository.kt`**：把歷史紀錄存進手機、下次打開時讀回來。
 6. **`ui/HistoryDialog.kt`**：按右上角時鐘圖示後跳出來的歷史清單。
@@ -150,7 +151,10 @@ Android Studio 選單 **Build → Build App Bundle(s) / APK(s) → Build APK(s)*
 | 我想要… | 去改這裡 |
 |---|---|
 | 改按鍵的排列、新增一個按鍵 | `ui/CalculatorScreen.kt` 的 `KEY_ROWS`，按下後要做什麼則在 `CalculatorViewModel.kt` 加函式 |
-| 改按鍵的字大小 | `ui/CalculatorScreen.kt` 的 `KeyStyle`（每一類按鍵一個字級） |
+| 改按鍵的字大小或粗細 | `ui/CalculatorScreen.kt` 的 `KeyStyle`（每一類按鍵一個字級、一個字重） |
+| 改游標的粗細、顏色、閃爍速度 | `ui/CalculatorScreen.kt` 的 `CURSOR_WIDTH`、`AutoSizeText` 裡的 `drawRect` 與 `delay(500)` |
+| 改「( )」鍵判斷括號的規則 | `CalculatorViewModel.kt` 的 `onParenthesis()` |
+| 改貼上時怎麼轉換文字 | `calculator/PasteNormalizer.kt` |
 | 改顏色 | `ui/theme/Color.kt` 的 `Calc*` 常數（像改 CSS 變數） |
 | 改介面上的中文字 | `res/values/strings.xml` |
 | 改按下某個鍵的行為（例如 `%` 的算法） | `calculator/CalculatorViewModel.kt`（輸入規則）或 `CalculatorEngine.kt`（計算本身） |
