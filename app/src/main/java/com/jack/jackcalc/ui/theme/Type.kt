@@ -32,3 +32,8 @@ val Typography = Typography(
     )
     */
 )
+/**
+ * 計算機主畫面的數字樣式：系統 Roboto 加上 tabular figures（OpenType `tnum`）。
+ * 0–9 寬度一致，輸入時數字不會左右跳動；0 沒有斜線；逗號、小數點維持原本的窄寬度。
+ */
+val CalcNumberStyle = TextStyle(fontFamily = FontFamily.Default, fontFeatureSettings = "tnum")

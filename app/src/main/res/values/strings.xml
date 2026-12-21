@@ -2,7 +2,11 @@
     <string name="app_name">JackCalc</string>
     <string name="error">錯誤</string>
     <string name="history">歷史紀錄</string>
-    <string name="clear">清除</string>
     <string name="history_empty">尚無計算紀錄</string>
+    <string name="history_clear_all">清除全部紀錄</string>
+    <string name="history_clear_confirm">確定要清除全部歷史紀錄嗎？</string>
+    <string name="history_delete_item">刪除這筆紀錄</string>
+    <string name="clear">清除</string>
+    <string name="cancel">取消</string>
     <string name="backspace">刪除</string>
 </resources>

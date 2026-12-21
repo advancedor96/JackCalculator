@@ -1,11 +1,17 @@
 package com.jack.jackcalc.ui
 
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.jack.jackcalc.calculator.CalculatorViewModel
+import com.jack.jackcalc.calculator.DisplayFormatter
+import com.jack.jackcalc.calculator.InMemoryHistoryRepository
 import com.jack.jackcalc.ui.theme.JackCalcTheme
 import org.junit.Rule
 import org.junit.Test
@@ -17,26 +23,64 @@ class CalculatorScreenTest {
     @get:Rule
     val rule = createComposeRule()
 
+    private fun setUp() = rule.setContent {
+        JackCalcTheme { CalculatorScreen(CalculatorViewModel(InMemoryHistoryRepository())) }
+    }
+
+    /** 比對顯示文字，忽略換行用的零寬空白。 */
+    private fun assertShown(tag: String, expected: String) =
+        rule.onNodeWithTag(tag).assert(
+            SemanticsMatcher("text == $expected") { node ->
+                node.config.getOrNull(SemanticsProperties.Text)
+                    ?.joinToString("") { it.text }
+                    ?.replace(DisplayFormatter.BREAK.toString(), "") == expected
+            },
+        )
+
     private fun tap(vararg keys: String) = keys.forEach { rule.onNodeWithTag("key_$it").performClick() }
 
     @Test
     fun onePlusTwoEqualsThree() {
-        rule.setContent { JackCalcTheme { CalculatorScreen() } }
+        setUp()
 
         tap("1", "+", "2")
-        rule.onNodeWithTag("expression").assertTextEquals("1+2")
-        rule.onNodeWithTag("preview").assertTextEquals("3")
+        assertShown("expression", "1+2")
+        assertShown("preview", "3")
 
         tap("=")
-        rule.onNodeWithTag("expression").assertTextEquals("3")
+        assertShown("expression", "3")
     }
 
     @Test
-    fun historySheetListsCalculation() {
-        rule.setContent { JackCalcTheme { CalculatorScreen() } }
+    fun expressionShowsThousandsSeparators() {
+        setUp()
+        tap("4", "6", "5", "00", "+", "3", "0", "00")
+        assertShown("expression", "46,500+3,000")
+        assertShown("preview", "49,500")
+    }
 
-        tap("6", "×", "7", "=")
+    @Test
+    fun historySavedWithoutEqualsAndRestoredOnTap() {
+        setUp()
+        tap("6", "×", "7", "C")
         rule.onNodeWithTag("history_button").performClick()
-        rule.onNodeWithText("= 42").assertExists()
+        rule.onNodeWithText("6×7").assertExists()
+        rule.onNodeWithText("42").assertExists()
+
+        rule.onNodeWithTag("history_item").performClick()
+        rule.onNodeWithTag("history_dialog").assertDoesNotExist()
+        assertShown("expression", "6×7")
+        assertShown("preview", "42")
+    }
+
+    @Test
+    fun deleteHistoryItem() {
+        setUp()
+        tap("1", "+", "1", "C")
+        rule.onNodeWithTag("history_button").performClick()
+        rule.onNodeWithTag("history_delete").performClick()
+        rule.onNodeWithTag("history_item").assertDoesNotExist()
+        rule.onNodeWithTag("history_cancel").performClick()
+        rule.onNodeWithTag("history_dialog").assertDoesNotExist()
     }
 }

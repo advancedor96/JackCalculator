@@ -6,6 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.jack.jackcalc.calculator.CalculatorViewModel
+import com.jack.jackcalc.calculator.DataStoreHistoryRepository
 import com.jack.jackcalc.ui.CalculatorScreen
 import com.jack.jackcalc.ui.theme.JackCalcTheme
 
@@ -16,7 +19,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
             JackCalcTheme {
-                CalculatorScreen()
+                val vm = viewModel { CalculatorViewModel(DataStoreHistoryRepository(applicationContext)) }
+                CalculatorScreen(vm)
             }
         }
     }

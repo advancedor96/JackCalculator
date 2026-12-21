@@ -1,17 +1,38 @@
 package com.jack.jackcalc.calculator
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class CalculatorViewModelTest {
 
+    private lateinit var repo: InMemoryHistoryRepository
     private lateinit var vm: CalculatorViewModel
     private val state get() = vm.state.value
+    private val historyPairs get() = state.history.map { it.expression to it.result }
 
-    @Before fun setUp() { vm = CalculatorViewModel() }
+    @Before fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        repo = InMemoryHistoryRepository()
+        vm = newViewModel()
+    }
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private fun newViewModel(): CalculatorViewModel {
+        var n = 0
+        return CalculatorViewModel(repo) { "id${n++}" }
+    }
 
     /** 依序按下按鍵：數字、. 、運算子、( 代表 ()、% 、= 、C、< 代表倒退、D 代表 00。 */
     private fun press(keys: String) = keys.forEach { k ->
@@ -98,17 +119,18 @@ class CalculatorViewModelTest {
         assertEquals("5", state.preview)
     }
 
-    @Test fun equalsShowsResultAndAddsHistory() {
+    @Test fun equalsShowsResult() {
         press("1+2=")
         assertEquals("3", state.expression)
         assertEquals("", state.preview)
-        assertEquals(listOf(HistoryItem("1+2", "3")), state.history)
+        assertEquals(listOf("1+2" to "3"), historyPairs)
     }
 
-    @Test fun operatorAfterEqualsContinues() {
+    @Test fun operatorAfterEqualsContinuesAsNewEntry() {
         press("1+2=×4")
         assertEquals("3×4", state.expression)
         assertEquals("12", state.preview)
+        assertEquals(listOf("3×4" to "12", "1+2" to "3"), historyPairs)
     }
 
     @Test fun digitAfterEqualsStartsOver() {
@@ -125,21 +147,93 @@ class CalculatorViewModelTest {
         assertFalse(state.error)
     }
 
-    @Test fun clearKeepsHistory() {
-        press("1+1=C")
-        assertEquals("", state.expression)
-        assertEquals(1, state.history.size)
+    // ---- 不按 = 自動存入歷史 ----
+
+    @Test fun historySavedWithoutEquals() {
+        press("12+3")
+        assertEquals(listOf("12+3" to "15"), historyPairs)
     }
 
-    @Test fun historyNewestFirstAndSelectable() {
-        press("1+1=C2+2=")
-        assertEquals(listOf("2+2", "1+1"), state.history.map { it.expression })
+    @Test fun sameCalculationUpdatesSingleEntry() {
+        press("12+3×4")
+        assertEquals(listOf("12+3×4" to "24"), historyPairs)
+    }
+
+    @Test fun trailingOperatorAndOpenParenStoredAsCompleteExpression() {
+        press("12+3+")
+        assertEquals(listOf("12+3" to "15"), historyPairs)
+        press("(4+1")
+        assertEquals(listOf("12+3+(4+1)" to "20"), historyPairs)
+    }
+
+    @Test fun plainNumberCreatesNoEntry() {
+        press("12")
+        assertTrue(state.history.isEmpty())
+    }
+
+    @Test fun backspacingToPlainNumberRemovesLiveEntry() {
+        press("12+3<<")
+        assertTrue(state.history.isEmpty())
+        press("+5")
+        assertEquals(listOf("12+5" to "17"), historyPairs)
+    }
+
+    @Test fun clearEndsCalculationAndNextOneIsNewEntry() {
+        press("1+1C2+2")
+        assertEquals(listOf("2+2" to "4", "1+1" to "2"), historyPairs)
+    }
+
+    @Test fun clearKeepsHistory() {
+        press("1+1C")
+        assertEquals("", state.expression)
+        assertEquals(1, state.history.size)
+        assertNull(state.liveEntryId)
+    }
+
+    // ---- 還原、刪除、清除 ----
+
+    @Test fun selectingHistoryRestoresExpressionAndResult() {
+        press("8×6C1+1")
         vm.onHistorySelected(state.history[1])
-        assertEquals("2", state.expression)
-        press("+1")
-        assertEquals("3", state.preview)
+        assertEquals("8×6", state.expression)
+        assertEquals("48", state.preview)
+        assertEquals(2, state.history.size)
+    }
+
+    @Test fun editingRestoredEntryCreatesNewEntryAndKeepsOriginal() {
+        press("8×6C")
+        vm.onHistorySelected(state.history[0])
+        press("+2")
+        assertEquals(listOf("8×6+2" to "50", "8×6" to "48"), historyPairs)
+    }
+
+    @Test fun deleteSingleEntry() {
+        press("1+1C2+2C")
+        vm.onDeleteHistoryItem(state.history[0])
+        assertEquals(listOf("1+1" to "2"), historyPairs)
+    }
+
+    @Test fun deletingLiveEntryThenTypingCreatesNewOne() {
+        press("1+1")
+        vm.onDeleteHistoryItem(state.history[0])
+        press("1")
+        assertEquals(listOf("1+11" to "12"), historyPairs)
+    }
+
+    @Test fun clearHistory() {
+        press("1+1C2+2")
         vm.onClearHistory()
         assertTrue(state.history.isEmpty())
+        assertTrue(repo.items.isEmpty())
+    }
+
+    // ---- 永久保存 ----
+
+    @Test fun historyIsPersistedAndReloaded() {
+        press("1+1C2+2")
+        assertEquals(listOf("2+2" to "4", "1+1" to "2"), repo.items.map { it.expression to it.result })
+        vm = newViewModel()
+        assertEquals(listOf("2+2" to "4", "1+1" to "2"), historyPairs)
     }
 
     @Test fun backspace() {
