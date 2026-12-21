@@ -13,6 +13,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+/**
+ * 【新手說明】ViewModel 的單元測試：模擬「依序按下一串按鍵」，檢查算式、預覽、歷史紀錄。
+ * - @Before 在每個測試前執行（像 Jest 的 beforeEach），@After 在每個測試後執行。
+ * - Dispatchers.setMain(...)：ViewModel 裡的 viewModelScope 預設要在 Android 的主執行緒上跑，
+ *   電腦上沒有，所以測試時換成一個會「立刻執行」的替代品。
+ * - 用 InMemoryHistoryRepository 代替真正的手機儲存空間（像 Jest 的 mock）。
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CalculatorViewModelTest {
 

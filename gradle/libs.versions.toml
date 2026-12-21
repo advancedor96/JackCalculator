@@ -1,3 +1,9 @@
+# 【新手說明】Version catalog：集中管理所有套件和版本，作用類似 package.json 的 dependencies。
+# [versions]  定義版本號
+# [libraries] 定義套件（group:name），用 version.ref 指向上面的版本
+# [plugins]   定義 Gradle 外掛
+# 定義好之後，在 app/build.gradle.kts 用 libs.套件名 引用（名稱中的 - 會變成 .）。
+
 [versions]
 agp = "8.8.1"
 kotlin = "2.0.0"

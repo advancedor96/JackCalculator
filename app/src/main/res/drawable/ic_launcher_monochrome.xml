@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ 主題圖示用的單色版本：四個符號加十字分隔線，顏色由系統套用。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M29,34.8h16v4.4h-16z M34.8,29h4.4v16h-4.4z M63,34.8h16v4.4h-16z M63,65.3h16v4h-16z M63,72.7h16v4h-16z M52.9,24h2.2v60h-2.2z M24,52.9h60v2.2h-60z" />
+    <group
+        android:pivotX="37"
+        android:pivotY="71"
+        android:rotation="45">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M29,68.8h16v4.4h-16z M34.8,63h4.4v16h-4.4z" />
+    </group>
+</vector>

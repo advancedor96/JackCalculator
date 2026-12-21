@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    【新手說明】AndroidManifest.xml 是 app 的「身分證」，類似 PWA 的 manifest.json。
+    系統安裝和啟動 app 時會讀這個檔案，知道：
+    - app 需要哪些權限（uses-permission）
+    - app 的名稱、圖示、主題（application 的屬性）
+    - 有哪些畫面（activity），以及點桌面圖示時要開哪一個（intent-filter 的 MAIN + LAUNCHER）
+    @string/app_name、@mipmap/ic_launcher 這種寫法是在引用 res/ 資料夾裡的資源。
+-->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 按鍵振動（一般權限，安裝時自動授予） -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:allowBackup="true"
@@ -17,6 +28,7 @@
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.JackCalc">
+            <!-- 這兩行讓這個 Activity 成為「點桌面圖示時開啟的畫面」 -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 

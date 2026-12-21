@@ -17,6 +17,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/**
+ * 【新手說明】UI 測試（像 Playwright / Testing Library），必須在模擬器或手機上執行：
+ *   ./gradlew connectedAndroidTest
+ * - createComposeRule() 會開一個空白畫面，setContent 把要測的元件放上去。
+ * - onNodeWithTag("key_1") 用 testTag 找元素（像 getByTestId），performClick() 模擬點擊。
+ */
 @RunWith(AndroidJUnit4::class)
 class CalculatorScreenTest {
 

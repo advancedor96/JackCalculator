@@ -33,6 +33,11 @@ private val LightColorScheme = lightColorScheme(
     */
 )
 
+/**
+ * 【新手說明】整個 app 的主題，像 React 的 <ThemeProvider>。
+ * 包在最外層（見 MainActivity），底下的 Material 元件（按鈕、對話框等）會自動套用這裡的顏色和字型。
+ * 計算機主畫面的顏色則是直接使用 Color.kt 裡的 Calc* 常數。
+ */
 @Composable
 fun JackCalcTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

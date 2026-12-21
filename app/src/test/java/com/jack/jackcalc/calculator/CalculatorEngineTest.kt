@@ -3,6 +3,12 @@ package com.jack.jackcalc.calculator
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+/**
+ * 【新手說明】單元測試（像 Jest），在電腦上直接執行，不需要手機。
+ * 執行方式：./gradlew test，或在 Android Studio 點函式左邊的綠色 ▶。
+ * 每個 @Test 函式是一個測試案例；assertEquals(預期值, 實際值) 像 expect(實際值).toBe(預期值)。
+ * @Test(expected = CalcException::class) 表示這個測試「預期會丟出錯誤」。
+ */
 class CalculatorEngineTest {
 
     private fun calc(expr: String) = CalculatorEngine.format(CalculatorEngine.evaluate(expr))

@@ -6,6 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 JackCalc 是一個 Android 基本計算機 app（package `com.jack.jackcalc`）。功能包括四則運算、括號、`%`（除以 100）、倒退鍵、即時預覽結果、千分位顯示，以及永久保存的計算歷史。目前沒有科學計算或 navigation。
 
+## 寫給使用者的說明
+
+使用者是 Web 開發者，沒有 Android 開發經驗。
+- `README.md` 是給使用者看的新手導覽，用 Web 概念對照 Android 概念，也說明程式寫在哪、怎麼修改。
+- 程式碼中以 `【新手說明】` 開頭的註解也是寫給使用者的。新增或修改功能時：
+  - 請維持這類註解，並同步更新。
+  - 如果改了專案結構或常見修改的位置，也要更新 `README.md`。
+
 ## 常用指令
 
 在專案根目錄用 Gradle wrapper 執行（Gradle 8.10.2、AGP 8.8.1、Kotlin 2.0.0）：
@@ -48,6 +56,7 @@ JackCalc 是一個 Android 基本計算機 app（package `com.jack.jackcalc`）�
   - 效果是數字等寬，但 `0` 沒有斜線，逗號也維持窄寬度。這是使用者明確要求的樣式，不要換成 Roboto Mono 這類等寬字型。
   - `AutoSizeText` 用 `TextMeasurer` 量出整串排成一行的寬度，再算出放得下的最大字級。
   - 算式顯示時會由 `DisplayFormatter.withLineBreaks` 在運算子後插入零寬空白（U+200B），換行時才不會把數字切斷。UI 測試比對算式文字時要忽略這個字元，參考 `CalculatorScreenTest.assertShown`。
+- 按鍵觸覺回饋集中在 `ui/Haptics.kt`。因為系統的 `performHapticFeedback` 在使用者的 Samsung 手機上太弱，這裡改用 `Vibrator` 播放預設效果，需要 manifest 裡的 `VIBRATE` 權限：一般按鍵和 ⌫ 用 `EFFECT_CLICK`，`=` 成功用 `EFFECT_HEAVY_CLICK`，算式錯誤用 `EFFECT_DOUBLE_CLICK`。API 33 以上以 `USAGE_TOUCH` 播放，會遵守系統的觸控振動設定；較舊版本會先檢查 `HAPTIC_FEEDBACK_ENABLED`。
 - 圖示（history、backspace、delete）放在 `res/drawable/` 的 vector drawable，沒有引入 material-icons-extended。
 - 依賴與 plugin 版本統一由 version catalog `gradle/libs.versions.toml` 管理；新增函式庫時先加在這裡，再於 `app/build.gradle.kts` 以 `libs.xxx` 引用。Repository 集中設定在 `settings.gradle.kts`（`FAIL_ON_PROJECT_REPOS`，不可在 module 內另外宣告）。
 - SDK 版本：`minSdk 26`，`compileSdk`／`targetSdk 35`，Java／JVM target 11。Kotlin code style 為 `official`。

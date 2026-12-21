@@ -50,6 +50,10 @@ import com.jack.jackcalc.ui.theme.CalcTopBar
 import com.jack.jackcalc.ui.theme.JackCalcTheme
 
 /**
+ * 【新手說明】這個元件本身不存任何資料，只透過參數（像 React 的 props）拿到歷史清單，
+ * 使用者的操作則透過 onSelect / onDelete 等 callback 往上通知，由 CalculatorScreen 轉給 ViewModel。
+ * 這就是 React 常說的「受控元件 / lifting state up」。
+ *
  * 歷史紀錄對話框：深色標題列（右側清除全部）、可捲動清單、底部取消按鈕。
  * 每筆左側是刪除鈕；點該筆會把算式和結果還原到主畫面。
  */
@@ -61,6 +65,7 @@ fun HistoryDialog(
     onClearAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // 「確定要清除全部嗎？」確認視窗的開關，像 useState(false)。
     var confirmClear by remember { mutableStateOf(false) }
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.85f).dp
 
@@ -112,6 +117,8 @@ fun HistoryDialog(
                             .padding(vertical = 48.dp),
                     )
                 } else {
+                    // LazyColumn 是「只畫出看得到的項目」的清單，像前端的虛擬捲動（react-window）。
+                    // items(history, key = { it.id }) 相當於 history.map(item => <Row key={item.id} />)。
                     LazyColumn(modifier = Modifier.weight(1f, fill = false).background(CalcKey)) {
                         items(history, key = { it.id }) { item ->
                             HistoryRow(item, onClick = { onSelect(item) }, onDelete = { onDelete(item) })
