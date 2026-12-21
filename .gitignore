@@ -1,0 +1,27 @@
+# Gradle
+.gradle/
+build/
+/captures
+.externalNativeBuild
+.cxx
+.kotlin/
+
+# 本機設定（SDK 路徑、簽章金鑰）
+local.properties
+*.jks
+*.keystore
+keystore.properties
+
+# Android Studio / IntelliJ（整個 .idea 都是個人或自動產生的設定）
+*.iml
+.idea/
+
+# 其他編輯器
+.vscode/
+
+# macOS
+.DS_Store
+
+# Logs / 暫存
+*.log
+*.hprof

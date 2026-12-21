@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">JackCalc</string>
+    <string name="error">錯誤</string>
+    <string name="history">歷史紀錄</string>
+    <string name="clear">清除</string>
+    <string name="history_empty">尚無計算紀錄</string>
+    <string name="backspace">刪除</string>
+</resources>
