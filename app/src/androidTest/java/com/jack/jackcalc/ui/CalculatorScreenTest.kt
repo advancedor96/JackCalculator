@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
@@ -63,6 +64,24 @@ class CalculatorScreenTest {
 
         tap("=")
         assertShown("expression", "3")
+    }
+
+    @Test
+    fun longPressBackspaceDeletesRepeatedly() {
+        setUp()
+
+        tap("1", "2", "3", "4", "5", "6", "7", "8")
+        rule.onNodeWithTag("key_backspace").performClick()
+        assertShown("expression", "1,234,567")
+
+        // 按住約 0.6 秒：400ms 後開始連刪，之後每 60ms 刪一個，所以會刪掉好幾個但不會全刪
+        rule.onNodeWithTag("key_backspace").performTouchInput { longClick(durationMillis = 600) }
+        val left = rule.onNodeWithTag("expression").fetchSemanticsNode()
+            .config[SemanticsProperties.Text].joinToString("") { it.text }
+            .replace(DisplayFormatter.BREAK.toString(), "")
+            .replace(",", "")
+        assert(left.length in 1..5) { "expression after long press: $left" }
+        assert("1234567".startsWith(left)) { "expression after long press: $left" }
     }
 
     @Test

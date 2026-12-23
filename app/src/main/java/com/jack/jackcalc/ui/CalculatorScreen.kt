@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,6 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -300,13 +303,13 @@ private fun Display(
                         pasteMenuAt = if (clipboard.hasText()) IntOffset(tap.x.toInt(), menuY.toInt()) else null
                     }
                 },
-            verticalArrangement = Arrangement.Bottom,
+            verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.End,
         ) {
             // 顯示前才加上千分位逗號和換行點；state 裡存的算式本身沒有逗號。
             AutoSizeText(
                 text = display.text,
-                maxSize = 64.sp,
+                maxSize = 52.sp,
                 minSize = 32.sp,
                 maxLines = 4,
                 color = CalcDigitText,
@@ -336,7 +339,30 @@ private fun Display(
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            IconButton(onClick = onBackspace, modifier = Modifier.testTag("key_backspace")) {
+            // 長按 ⌫ 連續刪除：按住超過 BACKSPACE_REPEAT_DELAY 後，每 BACKSPACE_REPEAT_INTERVAL 刪一個字。
+            // 【新手說明】interactionSource 像是按鈕的事件來源，collectIsPressedAsState 把「是否按住中」
+            // 變成一個 state（像 React 裡監聽 pointerdown / pointerup 存進 useState）。
+            // LaunchedEffect(pressed) 會在 pressed 改變時重跑；放開時舊的迴圈會自動被取消，像 useEffect 的 cleanup。
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            // 已經連續刪除過，放開時就不要再多刪一次（onClick 在放開時才觸發）。
+            var repeated by remember { mutableStateOf(false) }
+            val currentOnBackspace by rememberUpdatedState(onBackspace)
+            LaunchedEffect(pressed) {
+                if (!pressed) return@LaunchedEffect
+                repeated = false
+                delay(BACKSPACE_REPEAT_DELAY)
+                while (true) {
+                    repeated = true
+                    currentOnBackspace()
+                    delay(BACKSPACE_REPEAT_INTERVAL)
+                }
+            }
+            IconButton(
+                onClick = { if (!repeated) onBackspace() },
+                interactionSource = interaction,
+                modifier = Modifier.testTag("key_backspace"),
+            ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_backspace),
                     contentDescription = stringResource(R.string.backspace),
@@ -346,6 +372,12 @@ private fun Display(
         }
     }
 }
+
+/** 長按 ⌫ 多久之後開始連續刪除（毫秒）。 */
+private const val BACKSPACE_REPEAT_DELAY = 400L
+
+/** 連續刪除時，每刪一個字的間隔（毫秒）。數字越小刪得越快。 */
+private const val BACKSPACE_REPEAT_INTERVAL = 60L
 
 /**
  * 點擊位置上方的「貼上」小選單（像網頁上自己做的 context menu）。

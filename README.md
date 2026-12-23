@@ -103,7 +103,7 @@ JackCalc/
 ### 每個檔案在做什麼（照資料流向）
 
 1. **`MainActivity.kt`**：app 打開時第一個執行的地方。它建立 ViewModel，然後把 `CalculatorScreen` 放到畫面上。類似 `main.tsx` 裡 `render(<App />)`。
-2. **`ui/CalculatorScreen.kt`**：主畫面。上方是顯示區（算式 + 閃爍游標 + 預覽結果 + ⌫），下方是 4×5 的按鍵。按鍵的排列定義在 `KEY_ROWS` 這個陣列裡，像一份設定檔。點一下算式可以移動游標，並跳出「Paste」選單。
+2. **`ui/CalculatorScreen.kt`**：主畫面。上方是顯示區（算式 + 閃爍游標 + 預覽結果 + ⌫），下方是 4×5 的按鍵。按鍵的排列定義在 `KEY_ROWS` 這個陣列裡，像一份設定檔。點一下算式可以移動游標，並跳出「Paste」選單。長按 ⌫ 會連續刪除，開始連刪前的等待時間和刪除速度是檔案裡的 `BACKSPACE_REPEAT_DELAY`、`BACKSPACE_REPEAT_INTERVAL`。
 3. **`calculator/CalculatorViewModel.kt`**：計算機的「大腦」。每個按鍵對應一個函式（`onDigit`、`onOperator`、`onEquals`…），決定按下後算式要變成什麼。輸入都插在游標的位置（`CalcState.cursor`），像網頁 `<input>` 的 `selectionStart`。也負責「不用按 = 就自動存入歷史」的邏輯。
 4. **`calculator/CalculatorEngine.kt`**：把 `"2+3×4"` 這種字串算成 `14`。完全不知道 Android 的存在，是純粹的計算函式。
 5. **`calculator/HistoryRepository.kt`**：把歷史紀錄存進手機、下次打開時讀回來。
