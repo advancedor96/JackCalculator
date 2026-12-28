@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // 讓 app 畫面延伸到狀態列（時間、電量那一列）後面。
+        // 讓 app 畫面延伸到狀態列（時間、電量那一列）後面v。
         // 頂端列是深色，所以指定狀態列一律用白色圖示，不然會看不清楚。
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
 
