@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
         // setContent { ... } 相當於 React 的 root.render(<App />)：
         // 從這裡開始，畫面完全由 Compose（@Composable 函式）負責。
         setContent {
-            // JackCalcTheme 類似 React 的 <ThemeProvider>，提供顏色和字型給底下所有元件。
+            // JackCalcTheme 類似  React 的 <ThemeProvider>，提供顏色和字型給底下所有元件。
             JackCalcTheme {
                 // 建立（或取回）ViewModel。
                 // 手機旋轉螢幕時 Activity 會被重建，但 viewModel { } 會拿回同一個 ViewModel，
